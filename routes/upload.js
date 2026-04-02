@@ -76,8 +76,6 @@ router.post('/excel', uploadExcel.single('file'), async function (req, res, next
             })
             continue;
         }
-        let session = await mongoose.startSession();
-        session.startTransaction()
         try {
             let newProduct = new productsModel({
                 sku: sku,
@@ -92,22 +90,18 @@ router.post('/excel', uploadExcel.single('file'), async function (req, res, next
                 description: title,
                 category: categoriesMap.get(category),
             })
-            await newProduct.save({ session })
+            await newProduct.save()
             let newInventory = new inventoriesModel({
                 product: newProduct._id,
                 stock: stock
             })
-            await newInventory.save({ session })
+            await newInventory.save()
             await newInventory.populate('product')
-            await session.commitTransaction();
-            await session.endSession()
             result.push({
                 success: true,
                 data: newInventory
             })
         } catch (error) {
-            await session.abortTransaction();
-            await session.endSession()
             result.push({
                 success: false,
                 data: error.message

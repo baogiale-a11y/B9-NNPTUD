@@ -11,8 +11,6 @@ let mongoose = require('mongoose')
 let cartModel = require('../schemas/carts')
 
 router.post('/register', RegisterValidator, validatedResult, async function (req, res, next) {
-    let session = await mongoose.startSession();
-    session.startTransaction()
     try {
         let { username, password, email } = req.body;
         let newUser = await userController.CreateAnUser(
@@ -21,41 +19,49 @@ router.post('/register', RegisterValidator, validatedResult, async function (req
         let newCart = new cartModel({
             user: newUser._id
         })
-        await newCart.save({ session });
+        await newCart.save();
         await newCart.populate('user');
-        await session.commitTransaction()
-        session.endSession()
         res.send(newCart)
     } catch (error) {
-        await session.abortTransaction()
-        session.endSession()
         res.status(404).send(error.message)
     }
 })
 router.post('/login', async function (req, res, next) {
-    let { username, password } = req.body;
-    let user = await userController.FindUserByUsername(username);
-    if (!user) {
-        res.status(404).send({
-            message: "thong tin dang nhap khong dung"
-        })
-        return;
-    }
-    if (!user.lockTime || user.lockTime < Date.now()) {
-        if (bcrypt.compareSync(password, user.password)) {
+    try {
+        let { username, password } = req.body;
+        console.log("Username from request:", username);
+        console.log("Password from request:", password);
+
+        let user = await userController.FindUserByUsername(username);
+        if (!user) {
+            console.log("User not found in DB.");
+            res.status(404).send({
+                message: "thong tin dang nhap khong dung"
+            })
+            return;
+        }
+
+        console.log("DEBUG: User found in DB:", user.username);
+
+        if (user.lockTime && user.lockTime > Date.now()) {
+            console.log("Account is locked.");
+            return res.status(404).send({ message: "user dang bi ban" });
+        }
+
+        const isMatch = bcrypt.compareSync(password, user.password);
+        console.log("Password comparison result (isMatch):", isMatch);
+
+        if (isMatch) {
+            console.log("Passwords match. Login successful.");
             user.loginCount = 0;
             await user.save();
-            let token = jwt.sign({
-                id: user._id,
-            }, 'secret', {
-                expiresIn: '1h'
-            })
+            let token = jwt.sign({ id: user._id }, 'secret', { expiresIn: '1h' });
             res.cookie("TOKEN_LOGIN", token, {
                 maxAge: 24 * 3600 * 1000,
                 httpOnly: true,
-                secure: false
-            })
-            res.send(token)
+                secure: false,
+            });
+            res.send(token);
         } else {
             user.loginCount++;
             if (user.loginCount == 3) {
@@ -63,14 +69,13 @@ router.post('/login', async function (req, res, next) {
                 user.lockTime = new Date(Date.now() + 60 * 60 * 1000)
             }
             await user.save();
+            console.log("Passwords DO NOT match.");
             res.status(404).send({
                 message: "thong tin dang nhap khong dung"
-            })
+            });
         }
-    } else {
-        res.status(404).send({
-            message: "user dang bi ban"
-        })
+    } catch (error) {
+        next(error);
     }
 
 })
