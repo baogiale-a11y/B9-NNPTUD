@@ -8,39 +8,24 @@ const mongoose = require('mongoose');
 router.get('/', checkLogin, async function (req, res, next) {
     try {
         let currentUserId = req.user._id;
-        let lastMessages = await messageModel.aggregate([
-            {
-                $match: {
-                    $or: [
-                        { from: currentUserId },
-                        { to: currentUserId }
-                    ]
-                }
-            },
-            {
-                $sort: { createdAt: -1 }
-            },
-            {
-                $group: {
-                    _id: {
-                        $cond: [
-                            { $gt: ["$from", "$to"] },
-                            { user1: "$from", user2: "$to" },
-                            { user1: "$to", user2: "$from" }
-                        ]
-                    },
-                    message: { $first: "$$ROOT" }
-                }
-            },
-            {
-                $replaceRoot: { newRoot: "$message" }
-            },
-            {
-                $sort: { createdAt: -1 }
-            }
-        ]);
+        let allMessages = await messageModel.find({
+            $or: [{ from: currentUserId }, { to: currentUserId }]
+        })
+        .sort({ createdAt: -1 })
+        .populate('from to', 'username avatarUrl');
 
-        lastMessages = await messageModel.populate(lastMessages, { path: 'from to', select: 'username avatarUrl' });
+        let lastMessages = [];
+        let seenUsers = [];
+
+        for (let msg of allMessages) {
+            let otherUser = (msg.from._id.toString() == currentUserId.toString()) ? msg.to._id : msg.from._id;
+            let otherUserIdStr = otherUser.toString();
+
+            if (!seenUsers.includes(otherUserIdStr)) {
+                lastMessages.push(msg);
+                seenUsers.push(otherUserIdStr);
+            }
+        }
 
         res.send(lastMessages);
     } catch (error) {
